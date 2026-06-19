@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bezier-görbe Tervező</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e1e24;
+            color: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 {
+            color: #ffc107;
+            margin-bottom: 5px;
+        }
+        p {
+            color: #aaa;
+            margin-bottom: 20px;
+        }
+        .container {
+            display: flex;
+            gap: 30px;
+            background: #2a2a35;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            min-width: 280px;
+        }
+        .point-group {
+            background: #343444;
+            padding: 10px;
+            border-radius: 8px;
+            border-left: 4px solid #ffc107;
+        }
+        .point-group.p0 { border-left-color: #4caf50; }
+        .point-group.p1 { border-left-color: #2196f3; }
+        .point-group.p2 { border-left-color: #9c27b0; }
+        .point-group.p3 { border-left-color: #e91e63; }
+        
+        .point-title {
+            font-weight: bold;
+            margin-bottom: 5px;
+            font-size: 14px;
+        }
+        .input-row {
+            display: flex;
+            gap: 10px;
+        }
+        .input-row label {
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        input[type="number"] {
+            width: 70px;
+            background: #1e1e24;
+            border: 1px solid #555;
+            color: #fff;
+            padding: 5px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        canvas {
+            background: #111;
+            border-radius: 8px;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Bezier-görbe Tervező</h1>
+    <p>Írd be a milliméter koordinátákat! A grafikon automatikusan frissül.</p>
+
+    <div class="container">
+        <div class="controls">
+            <div class="point-group p0">
+                <div class="point-title" style="color: #4caf50;">P0 - Startpont (Ahol a robot indul)</div>
+                <div class="input-row">
+                    <label>X: <input type="number" id="p0x" value="0" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p0y" value="0" oninput="draw()"></label>
+                </div>
+            </div>
+            
+            <div class="point-group p1">
+                <div class="point-title" style="color: #2196f3;">P1 - Első tolópont (Erre indul el)</div>
+                <div class="input-row">
+                    <label>X: <input type="number" id="p1x" value="0" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p1y" value="300" oninput="draw()"></label>
+                </div>
+            </div>
+            
+            <div class="point-group p2">
+                <div class="point-title" style="color: #9c27b0;">P2 - Második tolópont (Innen kanyarodik)</div>
+                <div class="input-row">
+                    <label>X: <input type="number" id="p2x" value="200" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p2y" value="500" oninput="draw()"></label>
+                </div>
+            </div>
+            
+            <div class="point-group p3">
+                <div class="point-title" style="color: #e91e63;">P3 - Végpont (Célállomás)</div>
+                <div class="input-row">
+                    <label>X: <input type="number" id="p3x" value="500" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p3y" value="500" oninput="draw()"></label>
+                </div>
+            </div>
+        </div>
+
+        <canvas id="paintCanvas" width="600" height="600"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('paintCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Koordináta transzformáció: robot mm -> canvas pixel
+        // A robotnak a (0,0) a bal alsó sarok, a canvasnek a bal felső. Ezt itt megfordítjuk!
+        const ORIGIN_X = 50;  // 50 pixel margó balról
+        const ORIGIN_Y = 550; // 550 pixel fentről (így lentről marad 50px)
+        const SCALE = 0.8;    // 1 mm = 0.8 pixel (így a 600mm kényelmesen elfér)
+
+        function toCanvasX(robotX) { return ORIGIN_X + robotX * SCALE; }
+        function toCanvasY(robotY) { return ORIGIN_Y - robotY * SCALE; }
+
+        function draw() {
+            // Értékek beolvasása az oldalon lévő dobozokból
+            const p0x = parseFloat(document.getElementById('p0x').value) || 0;
+            const p0y = parseFloat(document.getElementById('p0y').value) || 0;
+            const p1x = parseFloat(document.getElementById('p1x').value) || 0;
+            const p1y = parseFloat(document.getElementById('p1y').value) || 0;
+            const p2x = parseFloat(document.getElementById('p2x').value) || 0;
+            const p2y = parseFloat(document.getElementById('p2y').value) || 0;
+            const p3x = parseFloat(document.getElementById('p3x').value) || 0;
+            const p3y = parseFloat(document.getElementById('p3y').value) || 0;
+
+            // Vászon letisztítása
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // RÁCSHÁLÓ RAJZOLÁSA (100 mm-enként)
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 1;
+            for(let step = 0; step <= 600; step += 100) {
+                // Függőleges vonalak
+                ctx.beginPath();
+                ctx.moveTo(toCanvasX(step), toCanvasY(0));
+                ctx.lineTo(toCanvasX(step), toCanvasY(600));
+                ctx.stroke();
+
+                // Vízszintes vonalak
+                ctx.beginPath();
+                ctx.moveTo(toCanvasX(0), toCanvasY(step));
+                ctx.lineTo(toCanvasX(600), toCanvasY(step));
+                ctx.stroke();
+
+                // Számok feliratozása
+                ctx.fillStyle = '#555';
+                ctx.font = '10px Arial';
+                ctx.fillText(step + "mm", toCanvasX(step) - 10, ORIGIN_Y + 15);
+                ctx.fillText(step + "mm", ORIGIN_X - 40, toCanvasY(step) + 4);
+            }
+
+            // FŐTENGELYEK KIEMELÉSE (A 0,0 pont vonalai)
+            ctx.strokeStyle = '#444';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(toCanvasX(0), toCanvasY(0)); ctx.lineTo(toCanvasX(600), toCanvasY(0)); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(toCanvasX(0), toCanvasY(0)); ctx.lineTo(toCanvasX(0), toCanvasY(600)); ctx.stroke();
+
+            // SEGÉDVONALAK (P0-P1 és P2-P3 összekötése szaggatottal)
+            ctx.strokeStyle = '#555';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(toCanvasX(p0x), toCanvasY(p0y)); ctx.lineTo(toCanvasX(p1x), toCanvasY(p1y)); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(toCanvasX(p2x), toCanvasY(p2y)); ctx.lineTo(toCanvasX(p3x), toCanvasY(p3y)); ctx.stroke();
+            ctx.setLineDash([]); // Szaggatás kikapcsolása
+
+            // A BÉZIER-GÖRBE KIRAJZOLÁSA (Ugyanaz a képlet, mint a robotnál!)
+            ctx.strokeStyle = '#ffc107';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(toCanvasX(p0x), toCanvasY(p0y));
+
+            // Végigmegyünk t = 0-tól 1-ig, pontosan 50 lépésben!
+            for (let i = 1; i <= 50; i++) {
+                let t = i / 50;
+                
+                // HAJSZÁLPONTOSAN A WIKIPÉDIÁS KÉPLET
+                let tx = Math.pow(1-t, 3) * p0x + 3 * Math.pow(1-t, 2) * t * p1x + 3 * (1-t) * Math.pow(t, 2) * p2x + Math.pow(t, 3) * p3x;
+                let ty = Math.pow(1-t, 3) * p0y + 3 * Math.pow(1-t, 2) * t * p1y + 3 * (1-t) * Math.pow(t, 2) * p2y + Math.pow(t, 3) * p3y;
+                
+                ctx.lineTo(toCanvasX(tx), toCanvasY(ty));
+            }
+            ctx.stroke();
+
+            // KONTROLLPONTOK MEGJELENÍTÉSE KIS KÖRÖKKÉNT
+            const drawDot = (x, y, color) => {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(toCanvasX(x), toCanvasY(y), 6, 0, 2 * Math.PI);
+                ctx.fill();
+            };
+
+            drawDot(p0x, p0y, '#4caf50'); // P0 zöld
+            drawDot(p1x, p1y, '#2196f3'); // P1 kék
+            drawDot(p2x, p2y, '#9c27b0'); // P2 lila
+            drawDot(p3x, p3y, '#e91e63'); // P3 piros
+        }
+
+        // Első indítás, hogy alapból látszódjon valami
+        draw();
+    </script>
+</body>
+</html>
