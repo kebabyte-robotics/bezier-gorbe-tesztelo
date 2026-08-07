@@ -74,22 +74,58 @@
             border-radius: 4px;
             font-size: 14px;
         }
+        button {
+            background: #ffc107;
+            color: #111;
+            border: none;
+            padding: 12px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 15px;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+            margin-top: 5px;
+        }
+        button:hover {
+            background: #ffd54f;
+            transform: scale(1.02);
+        }
+        button:active {
+            transform: scale(0.98);
+        }
+        .canvas-wrapper {
+            position: relative;
+        }
         canvas {
             background: #111;
             border-radius: 8px;
             box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        .speed-overlay {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.75);
+            border: 1px solid #444;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
+            color: #00e676;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            pointer-events: none;
         }
     </style>
 </head>
 <body>
 
     <h1>Bezier-görbe Tervező</h1>
-    <p>Írd be a milliméter koordinátákat! A grafikon automatikusan frissül.</p>
+    <p>Írd be a milliméter koordinátákat, és indítsd el a robot szimulációt!</p>
 
     <div class="container">
         <div class="controls">
             <div class="point-group p0">
-                <div class="point-title" style="color: #4caf50;">P0 - Startpont (Ahol a robot indul)</div>
+                <div class="point-title" style="color: #4caf50;">P0 - Startpont (Indulás)</div>
                 <div class="input-row">
                     <label>X: <input type="number" id="p0x" value="0" oninput="draw()"></label>
                     <label>Y: <input type="number" id="p0y" value="0" oninput="draw()"></label>
@@ -97,7 +133,7 @@
             </div>
             
             <div class="point-group p1">
-                <div class="point-title" style="color: #2196f3;">P1 - Első tolópont (Erre indul el)</div>
+                <div class="point-title" style="color: #2196f3;">P1 - Első tolópont</div>
                 <div class="input-row">
                     <label>X: <input type="number" id="p1x" value="0" oninput="draw()"></label>
                     <label>Y: <input type="number" id="p1y" value="300" oninput="draw()"></label>
@@ -105,7 +141,7 @@
             </div>
             
             <div class="point-group p2">
-                <div class="point-title" style="color: #9c27b0;">P2 - Második tolópont (Innen kanyarodik)</div>
+                <div class="point-title" style="color: #9c27b0;">P2 - Második tolópont</div>
                 <div class="input-row">
                     <label>X: <input type="number" id="p2x" value="200" oninput="draw()"></label>
                     <label>Y: <input type="number" id="p2y" value="500" oninput="draw()"></label>
@@ -113,32 +149,52 @@
             </div>
             
             <div class="point-group p3">
-                <div class="point-title" style="color: #e91e63;">P3 - Végpont (Célállomás)</div>
+                <div class="point-title" style="color: #e91e63;">P3 - Végpont (Cél)</div>
                 <div class="input-row">
                     <label>X: <input type="number" id="p3x" value="500" oninput="draw()"></label>
                     <label>Y: <input type="number" id="p3y" value="500" oninput="draw()"></label>
                 </div>
             </div>
+
+            <button onclick="startAnimation()">▶ Robot Indítása</button>
         </div>
 
-        <canvas id="paintCanvas" width="600" height="600"></canvas>
+        <div class="canvas-wrapper">
+            <div class="speed-overlay" id="speedDisplay">Sebesség: 0 mm/s</div>
+            <canvas id="paintCanvas" width="600" height="600"></canvas>
+        </div>
     </div>
 
     <script>
         const canvas = document.getElementById('paintCanvas');
         const ctx = canvas.getContext('2d');
+        const speedDisplay = document.getElementById('speedDisplay');
 
-        // Koordináta transzformáció: robot mm -> canvas pixel
-        // A robotnak a (0,0) a bal alsó sarok, a canvasnek a bal felső. Ezt itt megfordítjuk!
-        const ORIGIN_X = 50;  // 50 pixel margó balról
-        const ORIGIN_Y = 550; // 550 pixel fentről (így lentről marad 50px)
-        const SCALE = 0.8;    // 1 mm = 0.8 pixel (így a 600mm kényelmesen elfér)
+        const ORIGIN_X = 50;
+        const ORIGIN_Y = 550;
+        const SCALE = 0.8;
+
+        let animProgress = 1.0;
+        let animRequestId = null;
+        let lastTimestamp = 0;
 
         function toCanvasX(robotX) { return ORIGIN_X + robotX * SCALE; }
         function toCanvasY(robotY) { return ORIGIN_Y - robotY * SCALE; }
 
+        function getBezierPoint(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y) {
+            let tx = Math.pow(1-t, 3) * p0x + 3 * Math.pow(1-t, 2) * t * p1x + 3 * (1-t) * Math.pow(t, 2) * p2x + Math.pow(t, 3) * p3x;
+            let ty = Math.pow(1-t, 3) * p0y + 3 * Math.pow(1-t, 2) * t * p1y + 3 * (1-t) * Math.pow(t, 2) * p2y + Math.pow(t, 3) * p3y;
+            return { x: tx, y: ty };
+        }
+
+        // Analitikus derivált (sebességvektor kiszámítása t pillanatban)
+        function getBezierVelocity(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y) {
+            let dx = 3 * Math.pow(1-t, 2) * (p1x - p0x) + 6 * (1-t) * t * (p2x - p1x) + 3 * Math.pow(t, 2) * (p3x - p2x);
+            let dy = 3 * Math.pow(1-t, 2) * (p1y - p0y) + 6 * (1-t) * t * (p2y - p1y) + 3 * Math.pow(t, 2) * (p3y - p2y);
+            return { dx: dx, dy: dy };
+        }
+
         function draw() {
-            // Értékek beolvasása az oldalon lévő dobozokból
             const p0x = parseFloat(document.getElementById('p0x').value) || 0;
             const p0y = parseFloat(document.getElementById('p0y').value) || 0;
             const p1x = parseFloat(document.getElementById('p1x').value) || 0;
@@ -148,65 +204,56 @@
             const p3x = parseFloat(document.getElementById('p3x').value) || 0;
             const p3y = parseFloat(document.getElementById('p3y').value) || 0;
 
-            // Vászon letisztítása
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            // RÁCSHÁLÓ RAJZOLÁSA (100 mm-enként)
+            // RÁCSHÁLÓ RAJZOLÁSA
             ctx.strokeStyle = '#222';
             ctx.lineWidth = 1;
             for(let step = 0; step <= 600; step += 100) {
-                // Függőleges vonalak
                 ctx.beginPath();
                 ctx.moveTo(toCanvasX(step), toCanvasY(0));
                 ctx.lineTo(toCanvasX(step), toCanvasY(600));
                 ctx.stroke();
 
-                // Vízszintes vonalak
                 ctx.beginPath();
                 ctx.moveTo(toCanvasX(0), toCanvasY(step));
                 ctx.lineTo(toCanvasX(600), toCanvasY(step));
                 ctx.stroke();
 
-                // Számok feliratozása
                 ctx.fillStyle = '#555';
                 ctx.font = '10px Arial';
                 ctx.fillText(step + "mm", toCanvasX(step) - 10, ORIGIN_Y + 15);
                 ctx.fillText(step + "mm", ORIGIN_X - 40, toCanvasY(step) + 4);
             }
 
-            // FŐTENGELYEK KIEMELÉSE (A 0,0 pont vonalai)
+            // FŐTENGELYEK
             ctx.strokeStyle = '#444';
             ctx.lineWidth = 2;
             ctx.beginPath(); ctx.moveTo(toCanvasX(0), toCanvasY(0)); ctx.lineTo(toCanvasX(600), toCanvasY(0)); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(toCanvasX(0), toCanvasY(0)); ctx.lineTo(toCanvasX(0), toCanvasY(600)); ctx.stroke();
 
-            // SEGÉDVONALAK (P0-P1 és P2-P3 összekötése szaggatottal)
+            // SEGÉDVONALAK
             ctx.strokeStyle = '#555';
             ctx.lineWidth = 1;
             ctx.setLineDash([5, 5]);
             ctx.beginPath(); ctx.moveTo(toCanvasX(p0x), toCanvasY(p0y)); ctx.lineTo(toCanvasX(p1x), toCanvasY(p1y)); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(toCanvasX(p2x), toCanvasY(p2y)); ctx.lineTo(toCanvasX(p3x), toCanvasY(p3y)); ctx.stroke();
-            ctx.setLineDash([]); // Szaggatás kikapcsolása
+            ctx.setLineDash([]);
 
-            // A BÉZIER-GÖRBE KIRAJZOLÁSA (Ugyanaz a képlet, mint a robotnál!)
+            // BÉZIER-GÖRBE KIRAJZOLÁSA
             ctx.strokeStyle = '#ffc107';
             ctx.lineWidth = 4;
             ctx.beginPath();
             ctx.moveTo(toCanvasX(p0x), toCanvasY(p0y));
 
-            // Végigmegyünk t = 0-tól 1-ig, pontosan 50 lépésben!
             for (let i = 1; i <= 50; i++) {
                 let t = i / 50;
-                
-                // HAJSZÁLPONTOSAN A WIKIPÉDIÁS KÉPLET
-                let tx = Math.pow(1-t, 3) * p0x + 3 * Math.pow(1-t, 2) * t * p1x + 3 * (1-t) * Math.pow(t, 2) * p2x + Math.pow(t, 3) * p3x;
-                let ty = Math.pow(1-t, 3) * p0y + 3 * Math.pow(1-t, 2) * t * p1y + 3 * (1-t) * Math.pow(t, 2) * p2y + Math.pow(t, 3) * p3y;
-                
-                ctx.lineTo(toCanvasX(tx), toCanvasY(ty));
+                let pt = getBezierPoint(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
+                ctx.lineTo(toCanvasX(pt.x), toCanvasY(pt.y));
             }
             ctx.stroke();
 
-            // KONTROLLPONTOK MEGJELENÍTÉSE KIS KÖRÖKKÉNT
+            // KONTROLLPONTOK
             const drawDot = (x, y, color) => {
                 ctx.fillStyle = color;
                 ctx.beginPath();
@@ -214,13 +261,66 @@
                 ctx.fill();
             };
 
-            drawDot(p0x, p0y, '#4caf50'); // P0 zöld
-            drawDot(p1x, p1y, '#2196f3'); // P1 kék
-            drawDot(p2x, p2y, '#9c27b0'); // P2 lila
-            drawDot(p3x, p3y, '#e91e63'); // P3 piros
+            drawDot(p0x, p0y, '#4caf50');
+            drawDot(p1x, p1y, '#2196f3');
+            drawDot(p2x, p2y, '#9c27b0');
+            drawDot(p3x, p3y, '#e91e63');
+
+            // ROBOT ANIMÁCIÓ RAJZOLÁSA És SEBESSÉG SZÁMÍTÁSA
+            if (animProgress < 1.0) {
+                let currentPt = getBezierPoint(animProgress, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
+                let vel = getBezierVelocity(animProgress, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
+
+                // Szög kiszámítása
+                let angle = Math.atan2(-vel.dy, vel.dx);
+
+                // Pillanatnyi mm/s sebesség kiszámítása az eltelt idő alapján
+                let speedMMs = Math.hypot(vel.dx, vel.dy) * 0.4; // Skálázott animációs sebesség
+                speedDisplay.innerText = `Sebesség: ${Math.round(speedMMs)} mm/s`;
+
+                let cx = toCanvasX(currentPt.x);
+                let cy = toCanvasY(currentPt.y);
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(angle);
+
+                // Robot teste
+                ctx.fillStyle = '#00e676';
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(12, 0);
+                ctx.lineTo(-8, -8);
+                ctx.lineTo(-4, 0);
+                ctx.lineTo(-8, 8);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.restore();
+            } else {
+                speedDisplay.innerText = `Sebesség: 0 mm/s`;
+            }
         }
 
-        // Első indítás, hogy alapból látszódjon valami
+        function startAnimation() {
+            if (animRequestId) cancelAnimationFrame(animRequestId);
+            animProgress = 0.0;
+            
+            function step(timestamp) {
+                animProgress += 0.006; // Animáció Lépésköz
+                draw();
+                if (animProgress < 1.0) {
+                    animRequestId = requestAnimationFrame(step);
+                } else {
+                    animProgress = 1.0;
+                    draw();
+                }
+            }
+            animRequestId = requestAnimationFrame(step);
+        }
+
         draw();
     </script>
 </body>
