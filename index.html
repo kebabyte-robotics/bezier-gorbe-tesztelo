@@ -49,6 +49,7 @@
         .point-group.p1 { border-left-color: #2196f3; }
         .point-group.p2 { border-left-color: #9c27b0; }
         .point-group.p3 { border-left-color: #e91e63; }
+        .point-group.reverse { border-left-color: #ff9800; }
         
         .point-title {
             font-weight: bold;
@@ -63,7 +64,8 @@
             font-size: 14px;
             display: flex;
             align-items: center;
-            gap: 5px;
+            gap: 8px;
+            cursor: pointer;
         }
         input[type="number"] {
             width: 70px;
@@ -73,6 +75,12 @@
             padding: 5px;
             border-radius: 4px;
             font-size: 14px;
+        }
+        input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            accent-color: #ff9800;
         }
         button {
             background: #ffc107;
@@ -127,32 +135,42 @@
             <div class="point-group p0">
                 <div class="point-title" style="color: #4caf50;">P0 - Startpont (Indulás)</div>
                 <div class="input-row">
-                    <label>X: <input type="number" id="p0x" value="0" oninput="draw()"></label>
-                    <label>Y: <input type="number" id="p0y" value="0" oninput="draw()"></label>
+                    <label>X: <input type="number" id="p0x" value="" placeholder="0" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p0y" value="" placeholder="0" oninput="draw()"></label>
                 </div>
             </div>
             
             <div class="point-group p1">
                 <div class="point-title" style="color: #2196f3;">P1 - Első tolópont</div>
                 <div class="input-row">
-                    <label>X: <input type="number" id="p1x" value="0" oninput="draw()"></label>
-                    <label>Y: <input type="number" id="p1y" value="300" oninput="draw()"></label>
+                    <label>X: <input type="number" id="p1x" value="" placeholder="0" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p1y" value="" placeholder="0" oninput="draw()"></label>
                 </div>
             </div>
             
             <div class="point-group p2">
                 <div class="point-title" style="color: #9c27b0;">P2 - Második tolópont</div>
                 <div class="input-row">
-                    <label>X: <input type="number" id="p2x" value="200" oninput="draw()"></label>
-                    <label>Y: <input type="number" id="p2y" value="500" oninput="draw()"></label>
+                    <label>X: <input type="number" id="p2x" value="" placeholder="0" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p2y" value="" placeholder="0" oninput="draw()"></label>
                 </div>
             </div>
             
             <div class="point-group p3">
                 <div class="point-title" style="color: #e91e63;">P3 - Végpont (Cél)</div>
                 <div class="input-row">
-                    <label>X: <input type="number" id="p3x" value="500" oninput="draw()"></label>
-                    <label>Y: <input type="number" id="p3y" value="500" oninput="draw()"></label>
+                    <label>X: <input type="number" id="p3x" value="" placeholder="0" oninput="draw()"></label>
+                    <label>Y: <input type="number" id="p3y" value="" placeholder="0" oninput="draw()"></label>
+                </div>
+            </div>
+
+            <!-- TÜKRÖZVE KAPCSOLÓ (Alapból checked) -->
+            <div class="point-group reverse">
+                <div class="point-title" style="color: #ff9800;">Görbe Tükrözése (megforditva)</div>
+                <div class="input-row">
+                    <label id="reverseLabel">
+                        <input type="checkbox" id="megforditva" checked onchange="draw()"> Tükrözve (True)
+                    </label>
                 </div>
             </div>
 
@@ -176,7 +194,6 @@
 
         let animProgress = 1.0;
         let animRequestId = null;
-        let lastTimestamp = 0;
 
         function toCanvasX(robotX) { return ORIGIN_X + robotX * SCALE; }
         function toCanvasY(robotY) { return ORIGIN_Y - robotY * SCALE; }
@@ -187,22 +204,52 @@
             return { x: tx, y: ty };
         }
 
-        // Analitikus derivált (sebességvektor kiszámítása t pillanatban)
         function getBezierVelocity(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y) {
             let dx = 3 * Math.pow(1-t, 2) * (p1x - p0x) + 6 * (1-t) * t * (p2x - p1x) + 3 * Math.pow(t, 2) * (p3x - p2x);
             let dy = 3 * Math.pow(1-t, 2) * (p1y - p0y) + 6 * (1-t) * t * (p2y - p1y) + 3 * Math.pow(t, 2) * (p3y - p2y);
             return { dx: dx, dy: dy };
         }
 
+        // Pont tükrözése a (P0 -> P3) egyenesre
+        function mirrorPointAcrossLine(px, py, p0x, p0y, p3x, p3y) {
+            let dx = p3x - p0x;
+            let dy = p3y - p0y;
+            if (dx === 0 && dy === 0) return { x: px, y: py };
+            let theta = Math.atan2(dy, dx);
+
+            let xRel = px - p0x;
+            let yRel = py - p0y;
+
+            let xr = xRel * Math.cos(theta) + yRel * Math.sin(theta);
+            let yr = -xRel * Math.sin(theta) + yRel * Math.cos(theta);
+
+            yr = -yr;
+
+            let xm = xr * Math.cos(theta) - yr * Math.sin(theta);
+            let ym = xr * Math.sin(theta) + yr * Math.cos(theta);
+
+            return { x: xm + p0x, y: ym + p0y };
+        }
+
+        function getValue(id) {
+            const val = document.getElementById(id).value;
+            return val === "" ? null : parseFloat(val);
+        }
+
         function draw() {
-            const p0x = parseFloat(document.getElementById('p0x').value) || 0;
-            const p0y = parseFloat(document.getElementById('p0y').value) || 0;
-            const p1x = parseFloat(document.getElementById('p1x').value) || 0;
-            const p1y = parseFloat(document.getElementById('p1y').value) || 0;
-            const p2x = parseFloat(document.getElementById('p2x').value) || 0;
-            const p2y = parseFloat(document.getElementById('p2y').value) || 0;
-            const p3x = parseFloat(document.getElementById('p3x').value) || 0;
-            const p3y = parseFloat(document.getElementById('p3y').value) || 0;
+            const rawP0x = getValue('p0x');
+            const rawP0y = getValue('p0y');
+            const rawP1x = getValue('p1x');
+            const rawP1y = getValue('p1y');
+            const rawP2x = getValue('p2x');
+            const rawP2y = getValue('p2y');
+            const rawP3x = getValue('p3x');
+            const rawP3y = getValue('p3y');
+            const megforditva = document.getElementById('megforditva').checked;
+
+            // Frissítjük a feliratot
+            document.getElementById('reverseLabel').innerHTML = 
+                `<input type="checkbox" id="megforditva" ${megforditva ? 'checked' : ''} onchange="draw()"> Tükrözve (${megforditva ? 'True' : 'False'})`;
 
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -232,6 +279,28 @@
             ctx.beginPath(); ctx.moveTo(toCanvasX(0), toCanvasY(0)); ctx.lineTo(toCanvasX(600), toCanvasY(0)); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(toCanvasX(0), toCanvasY(0)); ctx.lineTo(toCanvasX(0), toCanvasY(600)); ctx.stroke();
 
+            // Ellenőrizzük, hogy minden pont ki van-e töltve
+            const allFilled = [rawP0x, rawP0y, rawP1x, rawP1y, rawP2x, rawP2y, rawP3x, rawP3y].every(v => v !== null && !isNaN(v));
+
+            if (!allFilled) {
+                speedDisplay.innerText = `Adj meg minden koordinátát!`;
+                speedDisplay.style.color = '#aaa';
+                return;
+            }
+
+            let p0x = rawP0x, p0y = rawP0y;
+            let p1x = rawP1x, p1y = rawP1y;
+            let p2x = rawP2x, p2y = rawP2y;
+            let p3x = rawP3x, p3y = rawP3y;
+
+            // Ha megfordítva = True, áttükrözzük P1-et és P2-őt a P0->P3 egyenesre
+            if (megforditva) {
+                let m1 = mirrorPointAcrossLine(p1x, p1y, p0x, p0y, p3x, p3y);
+                let m2 = mirrorPointAcrossLine(p2x, p2y, p0x, p0y, p3x, p3y);
+                p1x = m1.x; p1y = m1.y;
+                p2x = m2.x; p2y = m2.y;
+            }
+
             // SEGÉDVONALAK
             ctx.strokeStyle = '#555';
             ctx.lineWidth = 1;
@@ -240,9 +309,10 @@
             ctx.beginPath(); ctx.moveTo(toCanvasX(p2x), toCanvasY(p2y)); ctx.lineTo(toCanvasX(p3x), toCanvasY(p3y)); ctx.stroke();
             ctx.setLineDash([]);
 
-            // BÉZIER-GÖRBE KIRAJZOLÁSA
+            // BÉZIER-GÖRBE KIRAJZOLÁSA (Egységes sárga szín)
             ctx.strokeStyle = '#ffc107';
             ctx.lineWidth = 4;
+
             ctx.beginPath();
             ctx.moveTo(toCanvasX(p0x), toCanvasY(p0y));
 
@@ -253,6 +323,25 @@
             }
             ctx.stroke();
 
+            // IRÁNYJELZŐ NYILAK A GÖRBE MENTÉN
+            for (let t = 0.3; t <= 0.7; t += 0.4) {
+                let pt = getBezierPoint(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
+                let vel = getBezierVelocity(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
+                let arrowAngle = Math.atan2(-vel.dy, vel.dx);
+
+                ctx.save();
+                ctx.translate(toCanvasX(pt.x), toCanvasY(pt.y));
+                ctx.rotate(arrowAngle);
+                ctx.fillStyle = '#ffc107';
+                ctx.beginPath();
+                ctx.moveTo(8, 0);
+                ctx.lineTo(-6, -5);
+                ctx.lineTo(-6, 5);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+
             // KONTROLLPONTOK
             const drawDot = (x, y, color) => {
                 ctx.fillStyle = color;
@@ -261,22 +350,21 @@
                 ctx.fill();
             };
 
-            drawDot(p0x, p0y, '#4caf50');
-            drawDot(p1x, p1y, '#2196f3');
-            drawDot(p2x, p2y, '#9c27b0');
-            drawDot(p3x, p3y, '#e91e63');
+            drawDot(rawP0x, rawP0y, '#4caf50'); // P0 Start
+            drawDot(rawP1x, rawP1y, '#2196f3'); // P1
+            drawDot(rawP2x, rawP2y, '#9c27b0'); // P2
+            drawDot(rawP3x, rawP3y, '#e91e63'); // P3 Cél
 
             // ROBOT ANIMÁCIÓ RAJZOLÁSA És SEBESSÉG SZÁMÍTÁSA
             if (animProgress < 1.0) {
                 let currentPt = getBezierPoint(animProgress, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
                 let vel = getBezierVelocity(animProgress, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y);
 
-                // Szög kiszámítása
                 let angle = Math.atan2(-vel.dy, vel.dx);
 
-                // Pillanatnyi mm/s sebesség kiszámítása az eltelt idő alapján
-                let speedMMs = Math.hypot(vel.dx, vel.dy) * 0.4; // Skálázott animációs sebesség
+                let speedMMs = Math.hypot(vel.dx, vel.dy) * 0.4;
                 speedDisplay.innerText = `Sebesség: ${Math.round(speedMMs)} mm/s`;
+                speedDisplay.style.color = '#00e676';
 
                 let cx = toCanvasX(currentPt.x);
                 let cy = toCanvasY(currentPt.y);
@@ -285,7 +373,7 @@
                 ctx.translate(cx, cy);
                 ctx.rotate(angle);
 
-                // Robot teste
+                // Robot teste (Egységes zöld)
                 ctx.fillStyle = '#00e676';
                 ctx.strokeStyle = '#ffffff';
                 ctx.lineWidth = 2;
@@ -301,6 +389,7 @@
                 ctx.restore();
             } else {
                 speedDisplay.innerText = `Sebesség: 0 mm/s`;
+                speedDisplay.style.color = '#00e676';
             }
         }
 
@@ -309,7 +398,7 @@
             animProgress = 0.0;
             
             function step(timestamp) {
-                animProgress += 0.006; // Animáció Lépésköz
+                animProgress += 0.006;
                 draw();
                 if (animProgress < 1.0) {
                     animRequestId = requestAnimationFrame(step);
